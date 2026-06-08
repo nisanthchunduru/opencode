@@ -409,6 +409,27 @@ function unsupportedParts(msgs: ModelMessage[], model: Provider.Model): ModelMes
   })
 }
 
+function stripOpenAIResponseItemIds(msgs: ModelMessage[]): ModelMessage[] {
+  const strip = (opts: Record<string, any> | undefined) => {
+    if (!opts?.openai || !("itemId" in opts.openai)) return opts
+    const openai = { ...opts.openai }
+    delete openai.itemId
+    return { ...opts, openai }
+  }
+
+  return msgs.map((msg) => {
+    if (!Array.isArray(msg.content)) return { ...msg, providerOptions: strip(msg.providerOptions) }
+    return {
+      ...msg,
+      providerOptions: strip(msg.providerOptions),
+      content: msg.content.map((part) => {
+        if (part.type === "tool-approval-request" || part.type === "tool-approval-response") return { ...part }
+        return { ...part, providerOptions: strip(part.providerOptions) }
+      }),
+    } as typeof msg
+  })
+}
+
 export function message(msgs: ModelMessage[], model: Provider.Model, options: Record<string, unknown>) {
   msgs = unsupportedParts(msgs, model)
   msgs = normalizeMessages(msgs, model, options)
@@ -451,6 +472,10 @@ export function message(msgs: ModelMessage[], model: Provider.Model, options: Re
         }),
       } as typeof msg
     })
+  }
+
+  if (model.api.npm === "@ai-sdk/amazon-bedrock/mantle" && options.store !== true) {
+    msgs = stripOpenAIResponseItemIds(msgs)
   }
 
   return msgs
